@@ -6,6 +6,7 @@
 
   python3 qa-kit/tier/qa.py fast              the fast tier (make qa)
   python3 qa-kit/tier/qa.py full              fast, then the long checks
+  python3 qa-kit/tier/qa.py report <folder> [check]   judge a saved run again
   python3 qa-kit/tier/qa.py doctor            tools and versions against pins.env
   python3 qa-kit/tier/qa.py list              the checks of each tier, and
                                               what is wrong with the list
@@ -27,11 +28,15 @@ Every check ends PASS, FAIL, SKIP or MISSING:
            a prerequisite did not pass
 The run exits 0 only when every required check is PASS and the tier has at
 least one check; an optional check may SKIP, never FAIL. The folder holds
-<check>.log per check. Heavy checks run under one flock (QA_LOCK).
+<check>.log per check and provenance.txt, written again after every check:
+revision, dirty fingerprint, status and log checksum per check. `report`
+says PASS, FAIL, INCOMPLETE, STALE or UNKNOWN for a saved folder on this
+checkout (exit 0, 1, 3). Heavy checks run under one flock (QA_LOCK).
 Stdlib only, Python 3.10 or later.
 """
 
 import argparse
+import hashlib
 import importlib.util
 import os
 import re
@@ -49,9 +54,10 @@ KIT = Path(__file__).resolve().parent.parent
 LOCK = os.environ.get("QA_LOCK", os.path.join(tempfile.gettempdir(), "qa-kit-heavy.lock"))
 PASS, FAIL, SKIP, MISSING = "PASS", "FAIL", "SKIP", "MISSING"
 TIERS = ("fast", "full")
-OUTPUT = "qa-output"            # the default result folders
+OUTPUT = "qa-output"            # the default result folders, left out of the dirty state
 # a FAIL or ERROR line with exit 0, for a tool with no FAIL line of its own
 FAIL_LINE = (r"^\s*(\*\*\*\s*)?(FAIL|FAILED|ERROR|Error)\b", r"\bFAILED\b")
+NO_GIT = ("UNKNOWN (no git)", "no git: dirty state unknown", "UNKNOWN")
 
 
 class Check:
@@ -182,6 +188,60 @@ def list_problems(mod, out=Path("/tmp/a b/$x'y")):
     return bad
 
 
+# ---- git state -------------------------------------------------------------------
+def git(root, *args):
+    """git, read-only. A worktree made by Git for Windows names its git folder
+    with a drive letter: a Linux git needs the WSL path of it."""
+    where = []
+    link = Path(root, ".git")
+    if os.name != "nt" and link.is_file():
+        m = re.match(r"gitdir: ([A-Za-z]:[/\\].*)", link.read_text(encoding="utf-8", errors="replace"))
+        if m and shutil.which("wslpath"):
+            p = subprocess.run(["wslpath", "-a", "-u", m.group(1).strip()], capture_output=True, text=True)
+            if p.returncode == 0:
+                where = [f"--git-dir={p.stdout.strip()}", f"--work-tree={root}"]
+    try:
+        p = subprocess.run(["git", *where, *args], cwd=root, capture_output=True, timeout=300)
+    except (OSError, subprocess.TimeoutExpired):
+        return 1, b""
+    return p.returncode, p.stdout
+
+
+def git_state(root, out=None):
+    """(revision, "clean" or "dirty (N changed paths)", fingerprint) of the
+    checkout: every change to tracked files and the content of untracked ones,
+    not ignored ones, not qa-output/ and not the result folder."""
+    skip = [f":(exclude){OUTPUT}"]
+    if out is not None:
+        try:
+            skip.append(f":(exclude){Path(out).resolve().relative_to(Path(root).resolve()).as_posix()}")
+        except ValueError:
+            pass
+    rc, head = git(root, "rev-parse", "HEAD")
+    rc2, status = git(root, "status", "--porcelain", "-z", "--untracked-files=all", "--", ".", *skip)
+    rc3, diff = git(root, "diff", "HEAD", "--binary", "--", ".", *skip)
+    if rc or rc2 or rc3:
+        return NO_GIT
+    head = head.decode().strip()
+    entries = [e for e in status.decode("utf-8", errors="replace").split("\0") if e]
+    # -z: "XY path", a rename adds its old path as the next entry
+    paths, it = [], iter(entries)
+    for e in it:
+        paths.append(e)
+        if e[:1] in "RC":
+            next(it, None)
+    if not paths:
+        return head, "clean", "clean"
+    h = hashlib.sha256(diff)
+    for e in sorted(p for p in paths if p.startswith("?? ")):
+        h.update(e[3:].encode() + sha(Path(root, e[3:])).encode())
+    return head, f"dirty ({len(paths)} changed paths)", h.hexdigest()[:16]
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:16] if path.is_file() else "none"
+
+
 def read_text(path):
     try:
         return Path(path).read_text(encoding="utf-8", errors="replace")
@@ -291,6 +351,117 @@ def overall(rows):
     return True, "all required checks PASS"
 
 
+# ---- provenance ----------------------------------------------------------------------
+def write_provenance(out, tier, checks, rows, state, started, result="INCOMPLETE"):
+    """checks: all that this run was to do. A name there without a line below:
+    the run stopped before it. rc is 0 only for PASS; exit is the command's."""
+    rev, tree, changes = state
+    lines = [f"tier={tier}", f"revision={rev}", f"tree={tree}", f"changes={changes}",
+             f"kit={read_text(KIT / 'VERSION').strip()}",
+             f"started={started.strftime('%Y-%m-%dT%H:%M:%SZ')}",
+             f"written={datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}",
+             "checks=" + ",".join(c.name for c in checks), f"result={result}"]
+    for c, status, rc, secs, reason in rows:
+        shown = 0 if status == PASS else rc if status == FAIL and rc != 0 else status
+        lines.append(f"{c.name} rc={shown} wall_s={secs} status={status} exit={rc} log={sha(out / f'{c.name}.log')}")
+    tmp = out / "provenance.tmp"
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    tmp.replace(out / "provenance.txt")
+
+
+STEP = re.compile(r"^([\w-]+) rc=\S+ wall_s=([\d.]+) status=(\w+) exit=(\S+) log=(\w+)$", re.MULTILINE)
+
+
+def saved_report(folder, root, mod, state=None):
+    """(word, why, rows) of a saved folder; rows: (name, status, seconds, reason).
+    A recorded PASS counts only if the log is the one of that run and judge()
+    still says PASS on it. The word is PASS, FAIL, INCOMPLETE (stopped, a part
+    of the tier, or a required check without a result), STALE (all passed, on
+    another state of the code) or UNKNOWN (all passed, the state not known)."""
+    folder = Path(folder).resolve()
+    text = read_text(folder / "provenance.txt")
+    info = dict(ln.split("=", 1) for ln in text.splitlines() if re.match(r"^\w+=", ln))
+    if "tier" not in info or "checks" not in info:
+        return "UNKNOWN", f"no provenance.txt of a tier run in {folder}", []
+    lines = {m.group(1): m.groups()[1:] for m in STEP.finditer(text)}
+    tier = info["tier"].split()[0]
+    known = {c.name: c for c in mod.checks(tier, folder)} if tier in tiers_of(mod) else {}
+    planned = [n for n in info["checks"].split(",") if n]
+    rows = []
+    for name in planned:
+        c = known.get(name) or Check(name, "", fail=FAIL_LINE)      # an --extra check
+        log = folder / f"{name}.log"
+        if name not in lines:
+            rows.append((c, MISSING, 0, 0.0, "no result: the run stopped before its end"))
+            continue
+        secs, status, code, digest = lines[name]
+        why = "as recorded"
+        if not log.is_file():
+            status, why = (MISSING if status == PASS else status), "log missing"
+        elif sha(log) != digest:
+            status, why = (MISSING if status == PASS else status), "the log is not the one of this run (changed since)"
+        elif status == PASS:
+            status, _, why = judge(c, folder, root, int(code) if code.lstrip("-").isdigit() else 1)
+        elif re.fullmatch(r"-?\d+", code) and c.judge is None:
+            why = f"exit {code}"
+        else:
+            why = next((ln for ln in reversed(read_text(log).splitlines()) if ln.startswith("not run")), why)
+        rows.append((c, status, code, float(secs), why))
+    ok, why = overall(rows)
+    absent = [n for n in known if n not in planned]
+    if any(s == FAIL for _, s, *_ in rows):
+        word = "FAIL"
+    elif not ok:
+        word = "INCOMPLETE"
+    elif info.get("result", "").startswith("NOT PASS"):
+        word, why = "FAIL", "the run itself ended " + info["result"]
+    elif info.get("result") == "INCOMPLETE":
+        word, why = "INCOMPLETE", "the run has no end record"
+    elif not known or absent:
+        word, why = "INCOMPLETE", f"{len(planned)} checks passed, not a full tier: without " + ", ".join(absent)
+    else:
+        word, why = freshness(info, state or git_state(root), why)
+    return word, why, [(c.name, s, secs, y) for c, s, _, secs, y in rows]
+
+
+def freshness(info, now, why):
+    """(word, why) for a result that passed; info: its provenance, now: git_state() of this checkout."""
+    was = (info.get("revision", NO_GIT[0]), info.get("changes"))
+    if was[0] == NO_GIT[0] or now[0] == NO_GIT[0]:
+        return "UNKNOWN", why + ", but the revision is not known: this checkout may have other code"
+    if was != (now[0], now[2]):
+        return "STALE", (f"passed on {was[0][:10]} ({info.get('tree')}), this checkout is {now[0][:10]} ({now[1]})"
+                         + (", with other changes" if was[0] == now[0] else ""))
+    return "PASS", why
+
+
+def cmd_report(folder, root, mod, only=None, state=None):
+    """Print the verdict of a saved folder (or of one check of it); exit 0 PASS, 1 FAIL, 3 else."""
+    folder = Path(folder)
+    if folder.is_file():                  # a log: that check of its folder
+        only, folder = only or folder.stem, folder.parent
+    word, why, rows = saved_report(folder, root, mod, state)
+    info = dict(ln.split("=", 1) for ln in read_text(Path(folder, "provenance.txt")).splitlines()
+                if re.match(r"^\w+=", ln))
+    print(f"QA {Path(folder).resolve().name}  tier={info.get('tier')}  kit={info.get('kit', '?')}\n"
+          f"  revision: {info.get('revision', '?')[:12]}  {info.get('tree', '')}")
+    rows = [r for r in rows if only in (None, r[0])]
+    if not rows:
+        print(f"UNKNOWN  {only or why}: not a check of this run" if only else f"UNKNOWN  {why}")
+        return 3
+    for name, status, secs, reason in rows:
+        print(f"  {status:8} {name:20} {secs:8.1f}s{'' if status == PASS else '  ' + reason}")
+    if only is not None:
+        word = rows[0][1]
+        if word == PASS:
+            word, why = freshness(info, state or git_state(root), "")
+            if word != PASS:
+                print(f"{word}  {why}")
+    else:
+        print(f"{word}  {why}\n  logs: {Path(folder).resolve()}")
+    return {"PASS": 0, "FAIL": 1}.get(word, 3)
+
+
 # ---- main -----------------------------------------------------------------------------
 def repo_of(args):
     root = Path(args.root).resolve() if args.root else KIT.parent
@@ -312,6 +483,7 @@ def run_main(args, ap, mod, root):
     out.mkdir(parents=True, exist_ok=True)
     if "/" in os.environ.get("CHECKRTL", ""):      # relative to the caller; the checks run in the repo root
         os.environ["CHECKRTL"] = os.path.abspath(os.environ["CHECKRTL"])
+    started = datetime.now(timezone.utc)
     checks = list(mod.checks(args.tier, out))
     for spec in args.extra:
         name, tool, cmd = (spec.split(":", 2) + ["", ""])[:3]
@@ -326,17 +498,33 @@ def run_main(args, ap, mod, root):
             ap.error("--only: not a check of the tier: " + ", ".join(sorted(unknown)))
         checks = [c for c in checks if c.name in keep]
         print(f"--only: {len(checks)} of the tier's checks selected (not a full tier run)")
+    state = git_state(root, out)
     print(f"qa {args.tier}: {len(checks)} checks, folder {out}")
     part = f" PARTIAL ({len(checks)} of {n_tier} checks)" if args.only else ""
+
+    def save(rows, result="INCOMPLETE"):
+        write_provenance(out, args.tier + part, checks, rows, state, started, result)
     try:
-        rows = run_tier(checks, out, root)
+        rows = run_tier(checks, out, root, save)
     except KeyboardInterrupt:
         print(f"\nqa {args.tier}: INTERRUPTED, the results so far are in {out}")
         return 130
     ok, why = overall(rows)
+    end = git_state(root, out)
+    if ok and end != state:
+        ok, why = False, f"the code changed during the run: {state[1]} at the start, {end[1]} at the end"
+    save(rows, "PASS" if ok else "NOT PASS")
+    # what report says of the folder just written, read back from the disk
+    word, _, saved = saved_report(out, root, mod, end)
+    differ = [f"{c.name}: {s}, read back as {r}" for (c, s, *_), (_, r, *_) in zip(rows, saved) if s != r]
+    if differ:
+        ok, why = False, "the saved results do not give the same verdict: " + "; ".join(differ)
+        save(rows, "NOT PASS")
+        word = "FAIL"
     counts = {s: sum(1 for _, st, *_ in rows if st == s) for s in (PASS, FAIL, SKIP, MISSING)}
     print(f"\nqa {args.tier}{part}: {'PASS' if ok else 'NOT PASS'}  {why}")
-    print("counts: " + " ".join(f"{k}={v}" for k, v in counts.items()))
+    print("counts: " + " ".join(f"{k}={v}" for k, v in counts.items()) + f"  revision={state[0][:10]} {state[1]}")
+    print(f"report: {word}")
     print(f"logs: {out}")
     return 0 if ok else 1
 
@@ -344,7 +532,8 @@ def run_main(args, ap, mod, root):
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     ap = argparse.ArgumentParser(prog="qa.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("tier", help="a tier (fast, full), doctor or list")
+    ap.add_argument("tier", help="a tier (fast, full), report, doctor or list")
+    ap.add_argument("target", nargs="*", help="report: <folder or log> [check]")
     ap.add_argument("--checks", default=os.environ.get("QA_CHECKS"))
     ap.add_argument("--root", default=None)
     ap.add_argument("--out", default=None)
@@ -363,6 +552,10 @@ def main(argv=None):
         return envcheck.doctor(mod, Path(args.pins) if args.pins else KIT / "ci" / "pins.env")
     if mod is None:
         ap.exit(2, f"qa.py: no check list {path} (--checks FILE)\n")
+    if args.tier == "report":
+        if not args.target:
+            ap.error("report <folder or log> [check]")
+        return cmd_report(args.target[0], root, mod, args.target[1] if len(args.target) > 1 else None)
     if args.tier == "list":
         for tier in tiers_of(mod):
             cs = mod.checks(tier, root / OUTPUT / tier)
@@ -372,6 +565,8 @@ def main(argv=None):
             print(f"problem: {b}")
         print(f"list: {len(bad)} problem(s)  (name? = optional)")
         return int(bool(bad))
+    if args.target:
+        ap.error(f"unexpected arguments: {' '.join(args.target)}")
     return run_main(args, ap, mod, root)
 
 
