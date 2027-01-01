@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Ubuntu 24.04+ packages the kit and its tool builds need. One per line, '#'
+# starts a comment; the packages after [optional] are installed only with
+# WITH_OPTIONAL=1. install-tools.sh apt lists the missing ones;
+# install-tools.sh apt-install installs them (with sudo, shown first).
+
+# downloads, the kit's scripts
+ca-certificates
+curl
+git
+unzip
+xz-utils
+rsync
+file
+gawk
+python3
+python3-venv
+python3-pip
+
+# builds: Verilator, Icarus Verilog, checkrtl, cppcheck
+build-essential
+autoconf
+bison
+flex
+libfl-dev
+help2man
+gperf
+perl
+cmake
+zlib1g-dev
+
+# firmware host suites (ASan, UBSan: gcc's runtimes come with it)
+gcc
+
+[optional]
+# shell script checks (chili-qa-kit's own CI runs it)
+shellcheck
+# the fw valgrind step (on request)
+valgrind
