@@ -37,6 +37,8 @@
 #      columns aligned, ');' on its own line (run-format-align.py);
 #   2h. a blank line between typedefs: a typedef, with its comment lines,
 #      stands apart from the one before it (run-format-blank.py);
+#      steps 2 to 2h repeat until the file settles (at most 3 passes): a
+#      blank line splits a Verible alignment group;
 #   3. no expression in a port connection (reported, not fixed);
 #   4. && and || only in an if/while/for condition, & and | for bits elsewhere
 #      (reported, not fixed: run-format-ops.py --fix, then prove it with LEQ);
@@ -418,20 +420,32 @@ fi
 
 # Step 2: verible-verilog-format. It can exit 0 on a file it cannot parse, so a
 # message on stderr also counts as a failure.
+# formatted: steps 2 to 2h leave the file as it is
+fmt_same() {
+  local tmp err rc
+  tmp=$(mktemp --suffix=.sv)
+  err=$("$VERIBLE_FORMAT" "${STYLE[@]}" "$1" 2>&1 >"$tmp"); rc=$?
+  [ $rc -eq 0 ] && [ -z "$err" ] && format_steps "$tmp" && cmp -s "$1" "$tmp"; rc=$?
+  rm -f "$tmp"
+  return $rc
+}
 nf=0
 for f in "${FILES[@]}"; do
   if [ $MODE = check ]; then
-    # what steps 2 to 2h would make of it, compared with the file
-    tmp=$(mktemp --suffix=.sv)
-    err=$("$VERIBLE_FORMAT" "${STYLE[@]}" "$f" 2>&1 >"$tmp"); rc=$?
-    [ $rc -eq 0 ] && [ -z "$err" ] && format_steps "$tmp" && cmp -s "$f" "$tmp"
-    if [ $? -ne 0 ]; then echo "not formatted: ${f#$ROOT/}"; nf=$((nf + 1)); fi
-    rm -f "$tmp"
-  else
-    err=$("$VERIBLE_FORMAT" "${STYLE[@]}" --inplace "$f" 2>&1); rc=$?
-    if [ $rc -ne 0 ] || [ -n "$err" ]; then echo "failed: ${f#$ROOT/}: $(echo "$err" | head -1)" >&2; nf=$((nf + 1)); fi
-    format_steps "$f"
+    fmt_same "$f" || { echo "not formatted: ${f#$ROOT/}"; nf=$((nf + 1)); }
+    continue
   fi
+  # a helper step can change what Verible aligns (a blank line splits an
+  # alignment group): repeat until the file settles, at most 3 passes
+  for pass in 1 2 3; do
+    err=$("$VERIBLE_FORMAT" "${STYLE[@]}" --inplace "$f" 2>&1); rc=$?
+    if [ $rc -ne 0 ] || [ -n "$err" ]; then
+      echo "failed: ${f#$ROOT/}: $(echo "$err" | head -1)" >&2; nf=$((nf + 1)); break
+    fi
+    format_steps "$f"
+    fmt_same "$f" && break
+    [ $pass -lt 3 ] || { echo "failed: ${f#$ROOT/}: not settled after 3 passes" >&2; nf=$((nf + 1)); }
+  done
 done
 
 # Cross-check with the Verible lint rule for the same thing

@@ -259,6 +259,35 @@ fi
 ( cd "$BASE" && ROOT="$BASE" bash -c ". '$KIT/format/format-lib.sh' --check" ) > "$BASE/fmt.log" 2>&1
 [ $? -eq 2 ] && pass format-config || fail format-config "no FILES/HDL: want exit 2"
 
+# fix mode repeats until the file settles: the fake Verible changes nothing,
+# the step "grow" adds a line until there are two (a second pass changes the
+# first pass's result, as the blank step does to Verible's alignment)
+FM=$BASE/fmt; mkdir -p "$FM/helpers"
+printf '#!/bin/bash\nfor a; do f=$a; done\nfor a; do [ "$a" = --inplace ] && exit 0; done\ncat "$f"\n' > "$F/vfmt-cat"
+printf '#!/bin/bash\necho %s\n' "'{\"x\": {\"tree\": null}}'" > "$F/vsyntax-none"
+chmod +x "$F/vfmt-cat" "$F/vsyntax-none"
+printf '%s\n' 'import sys' 's = open(sys.argv[1]).read()' "if s.count('// x\\n') < 2: s += '// x\\n'" \
+  "open(sys.argv[1], 'w').write(s)" > "$FM/helpers/run-format-grow.py"
+printf '%s\n' 'import sys' "open(sys.argv[1], 'a').write('// y\\n')" > "$FM/helpers/run-format-always.py"
+cat > "$FM/run-format.sh" <<EOF
+#!/bin/bash
+ROOT=$FM; FILES=($FM/m.sv); HDL=($FM/m.sv)
+VERIBLE_FORMAT=$F/vfmt-cat VERIBLE_SYNTAX=$F/vsyntax-none VERIBLE_LINT=$F/verible-ok
+FORMAT_HELPERS=$FM/helpers
+. "$KIT/format/format-lib.sh"
+EOF
+fmtcase() {  # name expected file-content args...; FORMAT_* from the caller
+  local name=$1 expected=$2 rc
+  printf '%b' "$3" > "$FM/m.sv"; shift 3
+  bash "$FM/run-format.sh" "$@" > "$BASE/$name.log" 2>&1; rc=$?
+  [ $rc -eq "$expected" ] && pass "$name" || fail "$name" "expected exit $expected, got $rc" "$(tail -3 "$BASE/$name.log")"
+}
+FORMAT_STEPS=grow fmtcase format-fix 0 'module m;\nendmodule\n'
+FORMAT_STEPS=grow bash "$FM/run-format.sh" --check > "$BASE/format-fix-check.log" 2>&1 &&
+  pass format-fixed-point || fail format-fixed-point "one fix run must leave the file formatted"
+FORMAT_STEPS=always fmtcase format-unsettled 1 'module m;\nendmodule\n'
+expect_log format-unsettled 'not settled after 3 passes'
+
 # ---- firmware engine -----------------------------------------------------------
 cat > "$BASE/fw.sh" <<EOF
 #!/bin/bash
