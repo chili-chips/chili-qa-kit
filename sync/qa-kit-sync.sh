@@ -40,7 +40,7 @@ DENY_FILE=${QA_KIT_DENY:-}
 PRIVATE=${QA_KIT_PRIVATE:-}
 SHARE=0
 
-usage() { sed -n '7,32p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '6,33p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 while [ $# -gt 0 ]; do
   case $1 in
     --ref) REF=${2:?--ref needs a tag}; shift 2 ;;

@@ -410,7 +410,7 @@ step_check() {
   return $n
 }
 
-step_help() { sed -n '5,28p' "$0" | sed 's/^# \{0,1\}//'; echo; echo "tool steps: $STEPS"; echo "downloads: $DOWNLOADS"; }
+step_help() { sed -n '6,28p' "$0" | sed 's/^# \{0,1\}//'; echo; echo "tool steps: $STEPS"; echo "downloads: $DOWNLOADS"; }
 
 # ---- main ---------------------------------------------------------------------------
 args=("$@")
