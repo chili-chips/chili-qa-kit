@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Accepted lint findings, read by run-lint.sh. One waiver per line:
+#   <phase> <regex>
+# The regex (grep -E) matches one finding line as run-lint.sh prints it
+# (<phase>.all in its work directory). Every waiver: the reason on the comment
+# line above it, the exact file and signal in the regex, as narrow as it goes.
+# A waiver is for a false finding or a third-party file, never to make a real
+# finding pass.
+
+# the reset pin drives the asynchronous reset of the synchroniser: it needs
+# no I/O-block flop
+iob ^rtl/blinky\.sv:[0-9]+: 'arst_n' input: no flop takes it directly
