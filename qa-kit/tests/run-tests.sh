@@ -380,6 +380,11 @@ V=$BASE/vrepo; mkdir -p "$V/.github/workflows"
 printf 'jobs:\n  v:\n    steps:\n      - run: bash run-lint.sh verible\n' > "$V/.github/workflows/verible.yml"
 bash "$KIT/ci/check-pins.sh" "$V" > "$BASE/pins3.log" 2>&1 && pass pins-verible-only || fail pins-verible-only "$(cat "$BASE/pins3.log")"
 
+
+# the example workflows (qa-kit/ci/workflows) keep the kit's pins
+E=$BASE/erepo; mkdir -p "$E/.github/workflows"; cp "$KIT"/ci/workflows/*.yml "$E/.github/workflows/"
+bash "$KIT/ci/check-pins.sh" "$E" > "$BASE/pins4.log" 2>&1 && pass pins-examples || fail pins-examples "$(cat "$BASE/pins4.log")"
+
 echo "PASS=$PASS FAIL=$FAIL SKIP=$SKIP"
 [ "$FAIL" -eq 0 ]
 
