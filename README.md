@@ -1,4 +1,4 @@
-# chili-qa-kit <img src="0.doc/artwork/chili-qa-kit.logo.drawio.png" width="150" align="middle" alt="chili-qa-kit logo: QA on a guard's shield, with a chili pepper">
+<img src="0.doc/artwork/chili-qa-kit.logo.drawio.png" width="150" align="middle" alt="chili-qa-kit logo: QA on a guard's shield, with a chili pepper">
 
 Industry-strength quality checks for RTL and C, on free and open-source tools. One copy of each check, vendored into every repo that uses it, with the same tool pins in CI and on your PC.
 
