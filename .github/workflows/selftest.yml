@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# chili-qa-kit's own checks: the kit's self-test, bash -n and shellcheck on
+# every script, the pins of the example workflows and of this repo's, and the
+# installer: its downloads against their SHA-256 (all but the three big ones)
+# and a dry run. Hygiene (it reads every file, docs too) is hygiene.yml.
+
+name: selftest
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']   # no check here reads them
+  pull_request:
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+concurrency:
+  group: selftest-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  selftest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # ASan on Ubuntu 24.04 runners: less mmap randomisation, or it can crash
+      # at start (the fw host-san cases)
+      - name: ASan settings
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+      - name: qa-kit self-test
+        run: bash qa-kit/tests/run-tests.sh
+
+      - name: bash -n and shellcheck
+        run: |
+          shellcheck --version | head -2
+          files=$(git ls-files '*.sh')
+          for f in $files; do bash -n "$f"; done
+          shellcheck -S warning $files
+
+      - name: CI pins (this repo and the example workflows)
+        run: bash qa-kit/ci/check-pins.sh
+
+      - name: Installer downloads against their SHA-256
+        run: bash install/install-tools.sh verify verible svlint lintcrux janushdl sv2v cppcheck
+
+      - name: Installer dry run
+        run: DRY_RUN=1 bash install/install-tools.sh

@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Repo hygiene of chili-qa-kit itself (qa-kit/hygiene/run-hygiene.sh): reuse,
+# line endings, local paths (the kit's files too), AI credits. It reads every
+# tracked file, docs too: no paths-ignore.
+
+name: hygiene
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: hygiene-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  REUSE_VERSION: 6.2.0
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: reuse ${{ env.REUSE_VERSION }}
+        run: python -m pip install -q reuse==$REUSE_VERSION
+
+      - name: Repo hygiene
+        env:
+          HYGIENE_PATH_OK: '^$'   # the kit's own files are checked too
+        run: bash qa-kit/hygiene/run-hygiene.sh

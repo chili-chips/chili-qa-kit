@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# shellcheck settings of chili-qa-kit. The engines are bash libraries a
+# repo's script sources (no shebang), and a repo's script sets variables
+# that only the sourced engine reads:
+#   shell=bash  the libraries are bash
+#   SC2034      "appears unused": read by the sourced engine
+shell=bash
+disable=SC2034
