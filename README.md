@@ -36,7 +36,7 @@ bash install/install-tools.sh apt            # the apt packages missing
 bash install/install-tools.sh                # every tool, then check
 bash install/install-tools.sh check          # versions against the pins
 
-git checkout v1.0.2
+git checkout v1.1.0
 bash sync/qa-kit-sync.sh deploy ../my-repo   # copies qa-kit/ into it
 ```
 
@@ -67,10 +67,11 @@ QA_KIT=$PWD/qa-kit bash examples/fw/qa/run-fw-qa.sh lite heavy
 | `qa-kit/hygiene/` | repo hygiene | yes |
 | `qa-kit/ci/` | `pins.env`, `check-pins.sh`, `pin-verilator.py`, example workflows | yes |
 | `qa-kit/lintcrux/` | `sarif-new-only.py` | yes |
+| `qa-kit/tier/` | tier runner (`qa.py`) and doctor (`envcheck.py`), opt-in | yes |
 | `qa-kit/tests/` | the kit's self-test | yes |
 | `install/` | `install-tools.sh`, `packages-apt.txt` | no |
 | `sync/` | `qa-kit-sync.sh`: vendor and compare | no |
-| `examples/rtl`, `examples/fw` | a worked config of each kind | no |
+| `examples/rtl`, `examples/fw`, `examples/tier` | a worked config of each kind | no |
 
 A repo carries `qa-kit/` as a plain directory, so its CI needs nothing else. Edit the kit here, never a vendored copy.
 
@@ -84,8 +85,9 @@ Each engine is a bash library. A repo's script sets variables, sources the engin
 | format | `run-format.sh` | `ROOT`, `FILES`, `HDL`, `SLICE_OK_FILES`, `MACRO_OK_FILES`, `FORMAT_COLUMNS`, `FORMAT_INDENT`, `FORMAT_STEPS`, `FORMAT_REPORT_ONLY` |
 | C | `run-fw-qa.sh` | `FW_SRCS`, `FW_CFLAGS` or `FW_COMPDB`, `FW_CPPCHECK_STD`, `FW_CPPCHECK_CXXSTD`, `FW_TIDY_ARGS`, `FW_BUILD`, `FW_NOFIT_RE`, `FW_WERROR`, `FW_SIZE_CHECKS`, `FW_LITE_OLEVELS`, `FW_HOST_SUITES`, `HOST_SRCS_<suite>`, `FW_OLEVEL_RUN`, `FW_OLEVEL_SED`, `FW_GATE_STEPS` |
 | hygiene | CI env | `HYGIENE_REUSE`, `HYGIENE_EOL_OK`, `HYGIENE_PATH_OK`, `HYGIENE_PATH_RE_EXTRA`, `HYGIENE_DENY_RE` |
+| tier (opt-in) | `qa-checks.py` | `checks(tier, out)` (function), `TIERS`, `DOCTOR` |
 
-Run-time settings: `LINT_WORK` (keep the work directory), `VIEW=sim`, `LINT_ALLOW_SKIP=1` (a partial local run; ignored under CI), `OUT` (C outputs), `QA_KIT` (a kit elsewhere). The kit sets `FW_SUITE_OUT` for a Makefile host suite: its output folder.
+Run-time settings: `LINT_WORK` (keep the work directory), `VIEW=sim`, `LINT_ALLOW_SKIP=1` (a partial local run; ignored under CI), `OUT` (C outputs), `QA_KIT` (a kit elsewhere), `QA_CHECKS` (another check list), `QA_LOCK` (the lock of heavy checks). The kit sets `FW_SUITE_OUT` for a Makefile host suite: its output folder.
 
 ## C QA: lite and heavy
 
@@ -109,6 +111,45 @@ HOST_CFLAGS_uart="-Isrc -Itests/stubs"
 ```
 
 The test's exit status is the verdict. Keep the hardware behind a small interface (`hal.h`), so the host build links a model instead. A suite with a Makefile instead: name its directory, and the kit runs `make SANITIZE="<flags>" OPT="<level>" test`. The kit's `OUT` is unset for make (an `OUT ?=` would write into the kit's folder); `FW_SUITE_OUT` is the suite's own folder, one per suite, step and level: write outputs there, e.g. `B ?= $(or $(FW_SUITE_OUT),build)`.
+
+## Tier runner (opt-in)
+
+One local verdict over lint, format, C QA, hygiene and your benches before a push: fewer CI runs, and no "green because it skipped". `qa-kit/tier/qa.py` runs a repo's checks in tiers, in order, every check to its end. It exits 0 only if every required check is PASS and the tier has at least one check. A repo without a `qa-checks.py` is unaffected.
+
+Adopt it:
+
+1. Copy [examples/tier/qa-checks.py](examples/tier/qa-checks.py) to the repo root as `qa-checks.py` and set your paths. `checks(tier, out)` returns the checks in run order; `full` starts with `fast`.
+2. Add the make targets, and `qa-output/` to `.gitignore`:
+   ```make
+   qa:     ; python3 qa-kit/tier/qa.py $(or $(QA),fast)
+   doctor: ; python3 qa-kit/tier/qa.py doctor
+   ```
+3. Put `qa.py list` in the fast tier: it fails a list with a check no output can fail, a name twice, an unquoted result folder, or a `full` that does not start with `fast`.
+
+| Command | Does |
+|---|---|
+| `qa.py fast`, `qa.py full` | run a tier into `qa-output/<tier>-<UTC>/`: one `<check>.log` each, `provenance.txt`; `--out`, `--only A,B` (partial), `--extra NAME:TOOL:CMD` |
+| `qa.py report <folder> [check]` | judge a saved folder again on this checkout: PASS, FAIL, INCOMPLETE, STALE, UNKNOWN (exit 0, 1, 3) |
+| `qa.py doctor` | every tool the checks name: found, and its version against `pins.env` |
+| `qa.py list` | the checks of each tier, and what is wrong with the list |
+
+Each check ends PASS, FAIL (exit non-zero, a signal, a timeout, a FAIL line), SKIP (a tool or probe missing) or MISSING (exit 0 but no verdict line, no result file, a prerequisite not passed). A `Check`:
+
+| Field | Meaning |
+|---|---|
+| `cmd` | bash, run in the repo root; `shlex.quote` the result folder |
+| `tools`, `probe` | missing, or the probe fails: SKIP |
+| `verdict`, `fail` | regexes: every verdict line must be in the log; any FAIL line fails |
+| `prereq` | checks that must PASS first |
+| `own` | a judge after those rules: `qa.lint(phases)`, `qa.fw(steps)`, `qa.report_only(end)` |
+| `**qa.HYGIENE`, `**qa.FORMAT`, `**qa.PINS` | the verdict lines of the kit's scripts |
+| `judge` | replaces every rule: a check whose non-zero exit can be right |
+| `required=False` | may SKIP, never FAIL |
+| `heavy` | runs under one flock (`QA_LOCK`): one long bench at a time on the machine |
+
+**Provenance:** `provenance.txt` is written after every check: revision, a fingerprint of the uncommitted changes (tracked diffs and untracked contents; not `qa-output/`), the kit version, and per check its status, exit code and the log's SHA-256. `report` reads it back: a PASS counts only if the log is the one recorded and the rules still pass it; an interrupted or `--only` run is INCOMPLETE; a pass on other code is STALE. Every run checks its own folder this way before it prints its verdict.
+
+**Doctor:** each tool on PATH first, then in `install-tools.sh`'s folders; the version against `qa-kit/ci/pins.env`, the one list CI uses too. The pinned version outside PATH shows as "found, inactive" with the PATH line that activates it. Tools of the repo's own (a vendor tool, a Windows install seen from WSL) go in `DOCTOR` in `qa-checks.py`; the keys are in the header of `qa-kit/tier/envcheck.py`.
 
 ## How to waive
 
@@ -158,7 +199,7 @@ Every workflow runs on a push to main only, on a PR, and has `concurrency` with 
 ## Keeping tools in step
 
 - `qa-kit/ci/pins.env` is the one list of pins. `install-tools.sh` installs from it; `check-pins.sh` fails a workflow that sets another value, runs the OSS CAD Suite's Verilator, or downloads without a SHA-256 check.
-- `install-tools.sh check` compares your PC with the pins. Run it after every tool change.
+- `install-tools.sh check` compares your PC with the pins. Run it after every tool change. In a repo, `qa.py doctor` checks the tools its checks need.
 - A new pin: change `pins.env`, the workflows, run the kit's self-test, bump `VERSION`, deploy.
 - `qa-kit-sync.sh check <repos>` lists the repos whose copy is older or edited.
 
