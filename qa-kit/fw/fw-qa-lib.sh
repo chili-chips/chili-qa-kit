@@ -65,8 +65,13 @@
 #                       riscv-none-elf-gcc); FW_SYSROOT_GCC_ARGS its -march
 #                       flags (the multilib); FW_SYSINC_DROP dirs left out,
 #                       a regex (default gcc's own include, include-fixed)
-#   FW_CPPCHECK_STD     cppcheck --std (default c99); FW_CPPCHECK_ARGS more
-#                       (--platform, -D, --suppress=*:<vendor dir>/*)
+#   FW_CPPCHECK_STD     cppcheck --std of C files (default c99),
+#                       FW_CPPCHECK_CXXSTD of C++ files (default c++17);
+#                       FW_CPPCHECK_ARGS more (--platform, -D,
+#                       --suppress=*:<vendor dir>/*). cppcheck also checks
+#                       every #ifdef configuration: a hook macro another
+#                       project defines (#include HOOK) is a syntaxError
+#                       there; -UHOOK leaves that configuration out
 #   FW_FORMAT           gate (default) or report; FW_FORMAT_FILES (FW_SRCS)
 #   FW_BUILD            a command (eval'd in REPO, repo functions allowed)
 #                       that builds the target into $FW_BLD at $FW_OPT
@@ -160,11 +165,14 @@ fw_cppcheck() {
   tag=${label// /-}
   if [ -n "${FW_COMPDB:-}" ]; then src="--project=$FW_COMPDB"; else src="${FW_CFLAGS:-} ${FW_SRCS:-}"; fi
   [ -n "${src// /}" ] || { fail "$label: no FW_SRCS or FW_COMPDB"; return; }
-  mkdir -p "$OUT/$tag"
+  # a fresh build dir: cppcheck 2.19 keeps a cached result when only a -U changes
+  rm -rf "${OUT:?}/$tag"; mkdir -p "$OUT/$tag"
   # off everywhere: variableScope (declarations at the top of a block, house
   # style) and the const hints (vendor calls take non-const handles)
   # shellcheck disable=SC2086
-  (cd "${FW_DIR:-$REPO}" && cppcheck -q -j"$(nproc)" --std="${FW_CPPCHECK_STD:-c99}" --inline-suppr --error-exitcode=1 \
+  # the language comes from the file extension; each has its standard
+  (cd "${FW_DIR:-$REPO}" && cppcheck -q -j"$(nproc)" --std="${FW_CPPCHECK_STD:-c99}" \
+    --std="${FW_CPPCHECK_CXXSTD:-c++17}" --inline-suppr --error-exitcode=1 \
     --enable=warning,style,performance,portability \
     --suppress=missingIncludeSystem --suppress=variableScope --suppress=constParameterPointer \
     --suppress=constVariablePointer --suppress=constVariable \

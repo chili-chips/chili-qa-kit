@@ -355,6 +355,33 @@ FW_GATE_STEPS=none gatecase gate-none 0 "$BASE/fw2.sh" build
 FW_GATE_STEPS=lite gatecase gate-lite 1 "$BASE/fw2.sh" build
 FW_GATE_STEPS=none gatecase gate-unknown 1 "$BASE/fw2.sh" nosuchstep
 
+# cppcheck: a standard for C and one for C++ (the extension picks the
+# language); a hook macro's #ifdef configuration is left out with -U
+CK=$(. "$KIT/ci/pins.env"; echo "$CPPCHECK_VERSION")
+mkdir -p "$BASE/ccbin" "$BASE/ccrepo"
+cat > "$BASE/ccbin/cppcheck" <<EOF
+#!/bin/bash
+[ "\$1" = --version ] && { echo "Cppcheck $CK"; exit 0; }
+printf '%s\n' "\$*" > "$BASE/cc.args"
+EOF
+chmod +x "$BASE/ccbin/cppcheck"
+printf 'int f(void) { return 0; }\n' > "$BASE/ccrepo/a.c"
+FWREPO=$BASE/ccrepo OUT=$BASE/ccout FW_SRCS=a.c PATH="$BASE/ccbin:$PATH" bash "$BASE/fw2.sh" cppcheck > /dev/null 2>&1
+grep -q -- '--std=c99 --std=c++17 ' "$BASE/cc.args" 2>/dev/null && pass fw-cppcheck-std ||
+  fail fw-cppcheck-std "want --std=c99 --std=c++17 in: $(cat "$BASE/cc.args" 2>/dev/null)"
+if cppcheck --version 2>/dev/null | grep -q "Cppcheck $CK"; then
+  printf '%s\n' '#ifdef HOOK' '#include HOOK' '#endif' \
+    'template <typename T> class Box {' ' public:' '  explicit Box(T v) : v_(v) {}' '  T get() const { return v_; }' \
+    ' private:' '  T v_;' '};' 'int main() { Box<int> b(1); return b.get() - 1; }' > "$BASE/ccrepo/b.cpp"
+  FWREPO=$BASE/ccrepo OUT=$BASE/ccout FW_SRCS=b.cpp bash "$BASE/fw2.sh" cppcheck > "$BASE/fw-cc-hook.log" 2>&1
+  [ $? -eq 1 ] && grep -q 'syntaxError' "$BASE/fw-cc-hook.log" && pass fw-cppcheck-hook ||
+    fail fw-cppcheck-hook "the HOOK configuration: want a syntaxError" "$(tail -3 "$BASE/fw-cc-hook.log")"
+  FWREPO=$BASE/ccrepo OUT=$BASE/ccout FW_SRCS=b.cpp FW_CPPCHECK_ARGS=-UHOOK bash "$BASE/fw2.sh" cppcheck \
+    > "$BASE/fw-cc-cxx.log" 2>&1 && pass fw-cppcheck-cxx || fail fw-cppcheck-cxx "$(tail -3 "$BASE/fw-cc-cxx.log")"
+else
+  skip fw-cppcheck-hook "no cppcheck $CK"; skip fw-cppcheck-cxx "no cppcheck $CK"
+fi
+
 # heavy: host suites built by the kit and by a Makefile; a UB the sanitizers
 # catch; a bug that only some -O levels show, which the level compare catches
 FH=$BASE/fwhost; mkdir -p "$FH/t/mk"
