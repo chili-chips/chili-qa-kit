@@ -261,6 +261,83 @@ OUT="$BASE/fwout" bash "$BASE/fw.sh" size > "$BASE/fw-size.log" 2>&1
 OUT="$BASE/fwout" bash "$BASE/fw.sh" nosuchstep > /dev/null 2>&1
 [ $? -ge 1 ] && pass fw-unknown-step || fail fw-unknown-step "an unknown step must fail"
 
+# lite build levels: a level that overflows is "does not fit", a failure only
+# when required; a compile error at one level fails
+printf '%s\n' '#!/bin/bash' 'mkdir -p "$FW_BLD"' \
+  '[ "$FW_OPT" = -O1 ] && { echo "ld: region RAM overflowed by 4 bytes"; exit 1; }' \
+  '[ "$FW_OPT" = -O2 ] && [ -n "${BREAK_O2:-}" ] && { echo "x.c:1:1: error: broken"; exit 1; }' \
+  'exit 0' > "$F/fwbuild"
+chmod +x "$F/fwbuild"
+cat > "$BASE/fw2.sh" <<EOF
+#!/bin/bash
+REPO=\${FWREPO:-$BASE/fwrepo}
+. "$KIT/fw/fw-qa-lib.sh"
+fw_main "\$@"
+EOF
+OUT="$BASE/fwout" FW_BUILD="$F/fwbuild" bash "$BASE/fw2.sh" build > "$BASE/fw-nofit.log" 2>&1
+[ $? -eq 0 ] && grep -q -- '-O1 .*does not fit' "$BASE/fw-nofit.log" && pass fw-build-nofit ||
+  fail fw-build-nofit "an overflowing -O1 is reported, not failed"
+OUT="$BASE/fwout" FW_BUILD="$F/fwbuild" FW_OLEVEL_REQUIRED="Os O1" bash "$BASE/fw2.sh" build > /dev/null 2>&1
+[ $? -eq 1 ] && pass fw-build-required || fail fw-build-required "a required level that does not fit must fail"
+OUT="$BASE/fwout" FW_BUILD="$F/fwbuild" BREAK_O2=1 bash "$BASE/fw2.sh" build > /dev/null 2>&1
+[ $? -eq 1 ] && pass fw-build-error || fail fw-build-error "a compile error at -O2 must fail"
+
+# heavy: host suites built by the kit and by a Makefile; a UB the sanitizers
+# catch; a bug that only some -O levels show, which the level compare catches
+FH=$BASE/fwhost; mkdir -p "$FH/t/mk"
+cat > "$FH/t/sum.c" <<'EOF'
+#include <stdio.h>
+static int sum(const int *a, int n) { int s = 0; for (int i = 0; i < n; i++) s += a[i]; return s; }
+int main(void) { int a[4] = {1, 2, 3, 4}; printf("sum %d\n", sum(a, 4)); return sum(a, 4) != 10; }
+EOF
+# 1 << 40 is undefined: the plain build runs on, UBSan stops it
+cat > "$FH/t/shift.c" <<'EOF'
+#include <stdio.h>
+int shl(int a, int n);
+int shl(int a, int n) { return a << n; }
+int main(void) { volatile int n = 40; printf("shl %d\n", shl(1, n) != 0); return 0; }
+EOF
+# strict aliasing: the store through f may not change *i, so a level that
+# assumes strict aliasing returns 1, -O0 returns 0; no sanitizer sees it
+cat > "$FH/t/alias.c" <<'EOF'
+#include <stdio.h>
+__attribute__((noinline)) int alias(int *i, float *f) { *i = 1; *f = 0.0f; return *i; }
+int main(void) { int x = 5; printf("alias %d\n", alias(&x, (float *)(void *)&x)); return 0; }
+EOF
+printf 'SANITIZE ?=\nOPT ?= -O1\ntest:\n\t$(CC) $(OPT) $(SANITIZE) ../sum.c -o mk.bin && ./mk.bin\nclean:\n\trm -f mk.bin\n' > "$FH/t/mk/Makefile"
+printf '# the fixture shift is the test itself\nshift-exponent:*shift.c\n' > "$FH/supp-ok"
+printf 'shift-exponent:*shift.c\n' > "$FH/supp-bare"
+hostcase() {  # name expected steps...; FW_* from the caller
+  local name=$1 expected=$2 rc
+  shift 2
+  FWREPO=$FH OUT="$BASE/fwout-$name" HOST_SRCS_sum=t/sum.c HOST_SRCS_shift=t/shift.c HOST_SRCS_alias=t/alias.c \
+    bash "$BASE/fw2.sh" "$@" > "$BASE/fw-$name.log" 2>&1
+  rc=$?
+  if [ $rc -eq "$expected" ]; then pass "fw-$name"
+  else fail "fw-$name" "expected exit $expected, got $rc" "$(tail -3 "$BASE/fw-$name.log")"; fi
+}
+printf 'int main(void) { return 0; }\n' > "$BASE/probe.c"
+if ! command -v cc > /dev/null 2>&1; then
+  for c in host-clean host-plain-ub olevels-alias olevels-clean host-san-clean host-san-ub san-supp san-supp-bare; do
+    skip "fw-$c" "no cc"
+  done
+else
+  FW_HOST_SUITES="sum t/mk" hostcase host-clean 0 host olevels
+  FW_HOST_SUITES="shift" hostcase host-plain-ub 0 host
+  FW_HOST_SUITES="sum alias" FW_OLEVELS="O0 O2 Os" hostcase olevels-alias 1 olevels
+  grep -q -- '-O0: host-alias differs from -Os' "$BASE/fw-olevels-alias.log" && pass fw-olevels-alias-log ||
+    fail fw-olevels-alias-log "the -O0 difference must be named"
+  FW_HOST_SUITES="sum" hostcase olevels-clean 0 olevels
+  if cc -fsanitize=address,undefined "$BASE/probe.c" -o "$BASE/probe" > /dev/null 2>&1 && "$BASE/probe"; then
+    FW_HOST_SUITES="sum t/mk" hostcase host-san-clean 0 host-san
+    FW_HOST_SUITES="shift" hostcase host-san-ub 1 host-san
+    FW_HOST_SUITES="shift" FW_UBSAN_SUPP="$FH/supp-ok" hostcase san-supp 0 host-san
+    FW_HOST_SUITES="shift" FW_UBSAN_SUPP="$FH/supp-bare" hostcase san-supp-bare 1 host-san
+  else
+    for c in host-san-clean host-san-ub san-supp san-supp-bare; do skip "fw-$c" "no ASan/UBSan runtime"; done
+  fi
+fi
+
 # ---- hygiene -------------------------------------------------------------------------
 H=$BASE/hrepo
 mkdir -p "$H" && git -C "$H" init -q && git -C "$H" config user.email t@t && git -C "$H" config user.name t
