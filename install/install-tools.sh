@@ -388,7 +388,7 @@ step_check() {
   row "OSS CAD Suite" "$OSS_CAD_SUITE_VERSION" "${v:+$v ($(yosys -V 2> /dev/null | cut -c1-30))}" "$(has "$v" "${OSS_CAD_SUITE_VERSION//-/}")"
   v=$(cat "$(dirname "$(readlink -f "$d/plugins/checkrtl.so" 2> /dev/null)")/VERSION" 2> /dev/null)
   row checkrtl "$CHECKRTL_SHA" "${v:0:60}" "$([ "$v" = "checkrtl $CHECKRTL_SHA for $(yosys -V 2> /dev/null)" ] && echo 0 || echo 1)"
-  v=$(iverilog -V 2>&1 | head -1); row iverilog "$IVERILOG_REV" "$v" "$(has "$v" "g${IVERILOG_REV:0:7}")"
+  v=$(command -v iverilog > /dev/null && iverilog -V 2>&1 | head -1); row iverilog "$IVERILOG_REV" "$v" "$(has "$v" "g${IVERILOG_REV:0:7}")"
   v=$(ver verible-verilog-lint --version); row verible "$VERIBLE_VERSION" "$v" "$(has "$v" "$VERIBLE_VERSION")"
   v=$(ver svlint --version); row svlint "$SVLINT_VERSION" "${v:0:40}" "$(has "$v" "$SVLINT_VERSION")"
   v=$(ver lintcrux --version); row lintcrux "$LINTCRUX_VERSION" "$v" "$(has "$v" "$LINTCRUX_VERSION")"
@@ -407,6 +407,8 @@ step_check() {
   printf '%-20s %-24s %s\n' valgrind "(optional)" "$(valgrind --version 2> /dev/null || echo -)"
   printf '%-20s %-24s %s\n' shellcheck "(optional)" "$(shellcheck --version 2> /dev/null | sed -n 's/^version: //p' | grep . || echo -)"
   echo "check: $n tool(s) missing or off their pin"
+  # a dry run installs nothing, so what is missing is expected: report only
+  [ -z "$DRY_RUN" ] || { [ "$n" = 0 ] || echo "check: dry run, not a failure"; return 0; }
   return $n
 }
 
