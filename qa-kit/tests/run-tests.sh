@@ -502,6 +502,33 @@ python3 "$KIT/ci/pin-verilator.py" "$P/.github/workflows/lint.yml" &&
 V=$BASE/vrepo; mkdir -p "$V/.github/workflows"
 printf 'jobs:\n  v:\n    steps:\n      - run: bash run-lint.sh verible\n' > "$V/.github/workflows/verible.yml"
 bash "$KIT/ci/check-pins.sh" "$V" > "$BASE/pins3.log" 2>&1 && pass pins-verible-only || fail pins-verible-only "$(cat "$BASE/pins3.log")"
+# ... also with Verilator named in a comment and the phase on a continued line;
+# a Yosys-only run-lint.sh on the OSS CAD Suite needs none either; a verilator
+# command on it does
+cat > "$V/.github/workflows/verible.yml" <<'EOF'
+jobs:
+  v:
+    steps:
+      # the verilator phase runs in lint.yml
+      - name: Install Verible
+        run: curl -sSfL https://example.invalid/verible.tar.gz | tar -xz
+      - run: |
+          bash run-lint.sh \
+            verible
+EOF
+cat > "$V/.github/workflows/yosys.yml" <<'EOF'
+jobs:
+  y:
+    steps:
+      - uses: YosysHQ/setup-oss-cad-suite@v4
+      - run: |
+          bash lint/run-lint.sh \
+            yosys reset   # no verilator here
+EOF
+bash "$KIT/ci/check-pins.sh" "$V" > "$BASE/pins3b.log" 2>&1 && pass pins-named-only || fail pins-named-only "$(cat "$BASE/pins3b.log")"
+printf '      - run: verilator --lint-only top.sv\n' >> "$V/.github/workflows/yosys.yml"
+bash "$KIT/ci/check-pins.sh" "$V" > "$BASE/pins3c.log" 2>&1
+[ $? -eq 1 ] && pass pins-verilator-cmd || fail pins-verilator-cmd "want 1 finding: $(cat "$BASE/pins3c.log")"
 
 
 # the example workflows (qa-kit/ci/workflows) keep the kit's pins
