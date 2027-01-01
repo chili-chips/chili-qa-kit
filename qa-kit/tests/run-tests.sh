@@ -461,6 +461,17 @@ done
 HYGIENE_DENY_RE='secretword' bash "$KIT/hygiene/run-hygiene.sh" "$H" deny > /dev/null 2>&1 &&
   pass hygiene-deny-clean || fail hygiene-deny-clean "no deny word: must pass"
 
+# eol: a -text file keeps its CR; HYGIENE_EOL_OK allows files by name
+H2=$BASE/hrepo2
+mkdir -p "$H2/vendor" && git -C "$H2" init -q && git -C "$H2" config user.email t@t && git -C "$H2" config user.name t
+printf '*.bit -text\n' > "$H2/.gitattributes"; printf 'x\r\n' > "$H2/a.bit"; printf 'x\r\n' > "$H2/vendor/doc.txt"
+git -C "$H2" -c core.autocrlf=false add -A && git -C "$H2" commit -q -m init
+bash "$KIT/hygiene/run-hygiene.sh" "$H2" eol > "$BASE/hyg-eol-text.log" 2>&1
+[ $? -eq 1 ] && grep -q 'vendor/doc.txt' "$BASE/hyg-eol-text.log" && ! grep -q 'a.bit' "$BASE/hyg-eol-text.log" &&
+  pass hygiene-eol-text || fail hygiene-eol-text "want vendor/doc.txt only" "$(cat "$BASE/hyg-eol-text.log")"
+HYGIENE_EOL_OK='^vendor/' bash "$KIT/hygiene/run-hygiene.sh" "$H2" eol > /dev/null 2>&1 &&
+  pass hygiene-eol-ok || fail hygiene-eol-ok "HYGIENE_EOL_OK=^vendor/ must pass"
+
 # ---- CI pins -------------------------------------------------------------------------
 P=$BASE/prepo; mkdir -p "$P/.github/workflows"
 cat > "$P/.github/workflows/lint.yml" <<'EOF'

@@ -83,7 +83,7 @@ Each engine is a bash library. A repo's script sets variables, sources the engin
 | lint | `run-lint.sh` | `top_rtl`, `own_rtl` (functions), `LINT_TOPS`, `LINT_RTL`, `LINT_VIEWS`, `LINT_DEFINES_<view>`, `CHIP_TOPS`, `RAM_FAMILIES`, `LINT_THIRD_PARTY`, `LINT_VLT`, `LINT_CHECKRTL_DATA`, `LINT_MODULES=vivado`, `LINT_EXTRA_PHASES`, hooks `lint_hook_<phase>` |
 | format | `run-format.sh` | `ROOT`, `FILES`, `HDL`, `SLICE_OK_FILES`, `MACRO_OK_FILES`, `FORMAT_COLUMNS`, `FORMAT_INDENT`, `FORMAT_STEPS`, `FORMAT_REPORT_ONLY` |
 | C | `run-fw-qa.sh` | `FW_SRCS`, `FW_CFLAGS` or `FW_COMPDB`, `FW_CPPCHECK_STD`, `FW_CPPCHECK_CXXSTD`, `FW_TIDY_ARGS`, `FW_BUILD`, `FW_NOFIT_RE`, `FW_WERROR`, `FW_SIZE_CHECKS`, `FW_LITE_OLEVELS`, `FW_HOST_SUITES`, `HOST_SRCS_<suite>`, `FW_OLEVEL_RUN`, `FW_OLEVEL_SED`, `FW_GATE_STEPS` |
-| hygiene | CI env | `HYGIENE_REUSE`, `HYGIENE_PATH_OK`, `HYGIENE_PATH_RE_EXTRA`, `HYGIENE_DENY_RE` |
+| hygiene | CI env | `HYGIENE_REUSE`, `HYGIENE_EOL_OK`, `HYGIENE_PATH_OK`, `HYGIENE_PATH_RE_EXTRA`, `HYGIENE_DENY_RE` |
 
 Run-time settings: `LINT_WORK` (keep the work directory), `VIEW=sim`, `LINT_ALLOW_SKIP=1` (a partial local run; ignored under CI), `OUT` (C outputs), `QA_KIT` (a kit elsewhere). The kit sets `FW_SUITE_OUT` for a Makefile host suite: its output folder.
 
@@ -127,6 +127,7 @@ The test's exit status is the verdict. Keep the hardware behind a small interfac
 | clang-format | source | `// clang-format off` / `on` around a hand-aligned table |
 | sanitizers | `FW_UBSAN_SUPP`, `FW_ASAN_SUPP`, `FW_LSAN_SUPP` | `<check>:<pattern>`; a reason comment right above each entry (the kit checks it) |
 | -O level compare | `FW_OLEVEL_SED` | strip only what may differ by level: timestamps, addresses, cycle counts |
+| CR line endings | `.gitattributes`, `HYGIENE_EOL_OK` | `-text` (or `binary`) for a file git keeps as is, e.g. a bitstream; a regex of files allowed CR (vendor documents) |
 | local paths | `HYGIENE_PATH_OK` | regex of files allowed to have them (a tool's test fixture) |
 | REUSE | `REUSE.toml` | annotations |
 

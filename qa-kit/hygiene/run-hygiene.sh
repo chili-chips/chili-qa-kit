@@ -6,7 +6,10 @@
 # qa-kit repo hygiene: checks on the tracked files of a repo, no build.
 #   reuse     reuse lint (REUSE.toml); HYGIENE_REUSE=required (default) fails
 #             a repo without REUSE.toml, optional skips it
-#   eol       no CR line endings in a tracked text file (git ls-files --eol)
+#   eol       no CR line endings in a tracked text file (git ls-files --eol);
+#             a file git keeps as is (-text, binary in .gitattributes) and
+#             HYGIENE_EOL_OK (a regex of files, e.g. vendor documents) may
+#             have them
 #   paths     no local path: a drive letter with Users, a home or /mnt/<drive>
 #             (HYGIENE_PATH_RE replaces the default, HYGIENE_PATH_RE_EXTRA adds
 #             a machine's own, e.g. its share names); HYGIENE_PATH_OK: files
@@ -24,6 +27,7 @@ REPO=$(cd "${1:-$HERE/../..}" && pwd); shift $(( $# > 0 ? 1 : 0 ))
 PATH_RE=${HYGIENE_PATH_RE:-'[A-Za-z]:[/\\]+Users[/\\]|/h[o]me/[a-z][a-z0-9_-]*/|/mnt/[a-z]/'}
 PATH_RE=$PATH_RE${HYGIENE_PATH_RE_EXTRA:+|$HYGIENE_PATH_RE_EXTRA}
 PATH_OK=${HYGIENE_PATH_OK:-'^qa-kit/'}
+EOL_OK=${HYGIENE_EOL_OK:-'^$'}
 # the trailer and the generator lines AI tools add (spelt as classes, so this
 # file is no hit itself)
 CREDIT_RE='C[o]-Authored-By: *(Claude|Copilot|ChatGPT|Gemini|Cursor)|G[e]nerated with \[?(Claude|Copilot|ChatGPT)|noreply@anthrop[i]c\.com'
@@ -44,7 +48,9 @@ do_reuse() {
 
 do_eol() {
   local crlf
-  crlf=$(git ls-files --eol | awk '$1 ~ /crlf|mixed/ { sub(/^[^\t]*\t/, ""); print }')
+  # a file git keeps as is (-text, binary) may have CR; so may HYGIENE_EOL_OK
+  crlf=$(git ls-files --eol | awk -F '\t' '$1 ~ /^i\/(crlf|mixed)/ && $1 !~ /attr\/-text/ { print $2 }' |
+    grep -v -E "$EOL_OK")
   [ -z "$crlf" ] || { printf '%s\n' "$crlf" | head -20; fail "eol: $(printf '%s\n' "$crlf" | wc -l) file(s) with CR line endings"; }
 }
 
