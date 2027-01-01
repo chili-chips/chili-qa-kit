@@ -198,6 +198,20 @@ EOF
 out=$(python3 "$KIT/lint/run-lint-checkrtl.py" "$BASE/ck-src.json" "$BASE/ck.net.json" 2>/dev/null)
 [ "$out" = "a.sv:12: 'w' cdc/unsync: t" ] && pass checkrtl-src-line || fail checkrtl-src-line "got: $out"
 
+# LINT_CHECKRTL_DATA: each pattern reaches checkrtl as one -data, a glob as is
+# (a file in the work directory matches it). The fake Yosys keeps its script
+cat > "$F/yosys-ckdata" <<'EOF'
+#!/bin/bash
+case "$*" in *"help checkrtl"*) printf '    checkrtl [options]\n    -data <pattern>\n'; exit 0 ;; esac
+printf '%s\n' "$*" > "$CKDATA_OUT"; exit 1
+EOF
+chmod +x "$F/yosys-ckdata"
+W="$BASE/w/ckdata"; mark_work "$W"; : > "$W/x.cpu.dmem_wdat"
+run_case ckdata-run 1 "$W" env YOSYS="$F/yosys-ckdata" CKDATA_OUT="$BASE/ckdata.args" \
+  LINT_CHECKRTL_DATA='*.cpu.dmem_wdat u_fifo.mem' bash "$LINT" checkrtl
+grep -qF -- ' -data *.cpu.dmem_wdat -data u_fifo.mem ' "$BASE/ckdata.args" 2>/dev/null &&
+  pass checkrtl-data || fail checkrtl-data "no -data patterns in: $(grep -o -- '-data [^ ]*' "$BASE/ckdata.args" 2>/dev/null | tr '\n' ' ')"
+
 # a net named clk_tick driven by logic: a finding; with STROBE_TOKENS=stb only, none
 cat > "$BASE/st.json" <<'EOF'
 {"modules": {"top": {"attributes": {"top": 1, "src": "top.sv:1"},
