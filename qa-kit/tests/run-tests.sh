@@ -471,6 +471,12 @@ bash "$KIT/hygiene/run-hygiene.sh" "$H2" eol > "$BASE/hyg-eol-text.log" 2>&1
   pass hygiene-eol-text || fail hygiene-eol-text "want vendor/doc.txt only" "$(cat "$BASE/hyg-eol-text.log")"
 HYGIENE_EOL_OK='^vendor/' bash "$KIT/hygiene/run-hygiene.sh" "$H2" eol > /dev/null 2>&1 &&
   pass hygiene-eol-ok || fail hygiene-eol-ok "HYGIENE_EOL_OK=^vendor/ must pass"
+# every hit is printed, not the first 20
+for i in $(seq 25); do printf 'see /%s/someone/x%d\n' home "$i"; done > "$H2/paths.txt"
+git -C "$H2" add -A && git -C "$H2" commit -q -m paths
+bash "$KIT/hygiene/run-hygiene.sh" "$H2" paths > "$BASE/hyg-all.log" 2>&1
+n=$(grep -c '^paths.txt:' "$BASE/hyg-all.log")
+[ "$n" -eq 25 ] && pass hygiene-all-hits || fail hygiene-all-hits "want 25 hit lines, got $n"
 
 # ---- CI pins -------------------------------------------------------------------------
 P=$BASE/prepo; mkdir -p "$P/.github/workflows"
