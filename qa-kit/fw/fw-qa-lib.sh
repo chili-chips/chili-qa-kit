@@ -105,8 +105,10 @@
 #   HOST_ARGS_<name>    arguments of the test binary
 # with <name> spelt with _ for every character but A-Z a-z 0-9 _. A name with
 # no HOST_SRCS_<name> is a REPO-relative directory with a Makefile: make
-# clean, then make SANITIZE="<flags>" OPT="<level>" test. The test's exit
-# status is the verdict; olevels also compares its standard output.
+# clean, then make SANITIZE="<flags>" OPT="<level>" test, with OUT unset and
+# FW_SUITE_OUT its own output folder (one per suite, step and level). The
+# test's exit status is the verdict; olevels also compares its standard
+# output.
 # Tool pins: qa-kit/ci/pins.env.
 
 KIT_FW=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -334,9 +336,12 @@ fw_host_run() {  # $1 suite, $2 sanitizer flags, $3 -O level, $4 output base
     (cd "$REPO" && timeout "${FW_HOST_TIMEOUT:-300}" "$4.bin" $args) > "$4.out" 2> "$4.err"
   else
     [ -f "$REPO/$s/Makefile" ] || { echo "no HOST_SRCS_$(fw_tag "$s") and no $s/Makefile" > "$4.build"; return 125; }
-    make -s --no-print-directory -C "$REPO/$s" clean > "$4.build" 2>&1
-    timeout "${FW_HOST_TIMEOUT:-300}" make -s --no-print-directory -C "$REPO/$s" SANITIZE="$2" OPT="$3" test \
-      > "$4.out" 2> "$4.err"
+    # the kit's OUT stays out of make (an OUT ?= would take it); the suite's
+    # own folder is FW_SUITE_OUT
+    mkdir -p "$4.d"
+    env -u OUT FW_SUITE_OUT="$4.d" make -s --no-print-directory -C "$REPO/$s" clean > "$4.build" 2>&1
+    env -u OUT FW_SUITE_OUT="$4.d" timeout "${FW_HOST_TIMEOUT:-300}" \
+      make -s --no-print-directory -C "$REPO/$s" SANITIZE="$2" OPT="$3" test > "$4.out" 2> "$4.err"
   fi
 }
 

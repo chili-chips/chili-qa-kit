@@ -410,6 +410,12 @@ else
     for c in host-san-clean host-san-ub san-supp san-supp-bare; do skip "fw-$c" "no ASan/UBSan runtime"; done
   fi
 fi
+# a Makefile suite gets no OUT from the kit, and its own FW_SUITE_OUT
+mkdir -p "$FH/t/mk2"
+printf 'test:\n\ttest -z "$(OUT)"\n\techo ok > "$(FW_SUITE_OUT)/mark"\nclean:\n\t@true\n' > "$FH/t/mk2/Makefile"
+FW_HOST_SUITES="t/mk2" hostcase suite-out 0 host
+[ -f "$BASE/fwout-suite-out/host/t_mk2.d/mark" ] && pass fw-suite-out-dir ||
+  fail fw-suite-out-dir "no mark in the suite's FW_SUITE_OUT"
 
 # ---- hygiene -------------------------------------------------------------------------
 H=$BASE/hrepo

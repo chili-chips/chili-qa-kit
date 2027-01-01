@@ -85,7 +85,7 @@ Each engine is a bash library. A repo's script sets variables, sources the engin
 | C | `run-fw-qa.sh` | `FW_SRCS`, `FW_CFLAGS` or `FW_COMPDB`, `FW_TIDY_ARGS`, `FW_BUILD`, `FW_NOFIT_RE`, `FW_WERROR`, `FW_SIZE_CHECKS`, `FW_LITE_OLEVELS`, `FW_HOST_SUITES`, `HOST_SRCS_<suite>`, `FW_OLEVEL_RUN`, `FW_OLEVEL_SED`, `FW_GATE_STEPS` |
 | hygiene | CI env | `HYGIENE_REUSE`, `HYGIENE_PATH_OK`, `HYGIENE_PATH_RE_EXTRA`, `HYGIENE_DENY_RE` |
 
-Run-time settings: `LINT_WORK` (keep the work directory), `VIEW=sim`, `LINT_ALLOW_SKIP=1` (a partial local run; ignored under CI), `OUT` (C outputs), `QA_KIT` (a kit elsewhere).
+Run-time settings: `LINT_WORK` (keep the work directory), `VIEW=sim`, `LINT_ALLOW_SKIP=1` (a partial local run; ignored under CI), `OUT` (C outputs), `QA_KIT` (a kit elsewhere). The kit sets `FW_SUITE_OUT` for a Makefile host suite: its output folder.
 
 ## C QA: lite and heavy
 
@@ -108,7 +108,7 @@ HOST_SRCS_uart="tests/uart_test.c src/uart.c src/ring.c tests/stubs/hal_model.c"
 HOST_CFLAGS_uart="-Isrc -Itests/stubs"
 ```
 
-The test's exit status is the verdict. Keep the hardware behind a small interface (`hal.h`), so the host build links a model instead. A suite with a Makefile instead: name its directory, and the kit runs `make SANITIZE="<flags>" OPT="<level>" test`.
+The test's exit status is the verdict. Keep the hardware behind a small interface (`hal.h`), so the host build links a model instead. A suite with a Makefile instead: name its directory, and the kit runs `make SANITIZE="<flags>" OPT="<level>" test`. The kit's `OUT` is unset for make (an `OUT ?=` would write into the kit's folder); `FW_SUITE_OUT` is the suite's own folder, one per suite, step and level: write outputs there, e.g. `B ?= $(or $(FW_SUITE_OUT),build)`.
 
 ## How to waive
 
