@@ -145,15 +145,15 @@ Copy the workflows from [qa-kit/ci/workflows/](qa-kit/ci/workflows) to `.github/
 
 | Workflow | Runs | Triggers |
 |---|---|---|
-| `qa.yml` | self-test, `check-pins.sh`, hygiene | push to main, PR; no paths-ignore: hygiene reads every file |
+| `hygiene.yml` | self-test, `check-pins.sh`, hygiene | push to main, PR; no paths-ignore: hygiene reads every file |
 | `lint.yml` | `run-lint.sh`, `run-format.sh --check` | push to main, PR; docs ignored |
 | `lintcrux.yml` | LintCrux gate, new findings to code scanning | push to main, PR; docs ignored |
-| `fw-lite.yml` | C lite | push to main, PR; docs ignored |
+| `fw-lite.yml` | C lite; report only (`FW_GATE_STEPS: none`) until its findings are cleared | push to main, PR; docs ignored |
 | `fw-heavy.yml` | C heavy | firmware paths, weekly, by hand |
 
 LintCrux writes every finding into its SARIF, the baselined ones too. `sarif-new-only.py` keeps only the new ones, so code scanning raises an alert on what the gate fails on; the full SARIF stays an artifact.
 
-Every workflow has `concurrency` with `cancel-in-progress`. A `paths-ignore` may skip docs, never a file type a check reads (images a bench loads, `.txt` waivers; hygiene reads everything).
+Every workflow runs on a push to main only, on a PR, and has `concurrency` with `cancel-in-progress`: private repos share a capped allowance of CI minutes. A `paths-ignore` may skip docs, never a file type a check reads (images a bench loads, `.txt` waivers; hygiene reads everything).
 
 ## Keeping tools in step
 
