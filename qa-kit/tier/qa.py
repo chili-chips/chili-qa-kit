@@ -6,6 +6,7 @@
 
   python3 qa-kit/tier/qa.py fast              the fast tier (make qa)
   python3 qa-kit/tier/qa.py full              fast, then the long checks
+  python3 qa-kit/tier/qa.py doctor            tools and versions against pins.env
   python3 qa-kit/tier/qa.py list              the checks of each tier, and
                                               what is wrong with the list
 options: --checks FILE   the repo's check list (default <repo>/qa-checks.py)
@@ -15,7 +16,8 @@ options: --checks FILE   the repo's check list (default <repo>/qa-checks.py)
          --extra NAME:TOOL:CMD   one more check (TOOL may be "-")
 
 The repo's qa-checks.py defines checks(tier, out): the Check list of a tier,
-in run order (out: the result folder). It may set TIERS (default fast, full).
+in run order (out: the result folder). It may set TIERS (default fast, full)
+and DOCTOR (tools of its own, see envcheck.py).
 
 Every check ends PASS, FAIL, SKIP or MISSING:
   PASS     exit 0 and every verdict line of the check is in its output
@@ -342,18 +344,23 @@ def run_main(args, ap, mod, root):
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     ap = argparse.ArgumentParser(prog="qa.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("tier", help="a tier (fast, full) or list")
+    ap.add_argument("tier", help="a tier (fast, full), doctor or list")
     ap.add_argument("--checks", default=os.environ.get("QA_CHECKS"))
     ap.add_argument("--root", default=None)
     ap.add_argument("--out", default=None)
     ap.add_argument("--extra", action="append", default=[], metavar="NAME:TOOL:CMD")
     ap.add_argument("--only", default="", metavar="NAME,NAME", help="run only these checks of the tier")
+    ap.add_argument("--pins", default=None, help="doctor: a pins.env (default qa-kit/ci/pins.env)")
     args = ap.parse_args(argv)
     root, path = repo_of(args)
     try:
         mod = load(path) if path.is_file() else None
     except Exception as e:                    # the repo's file: show its error, not a trace of ours
         ap.exit(2, f"qa.py: cannot load {path}: {type(e).__name__}: {e}\n")
+    if args.tier == "doctor":
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import envcheck
+        return envcheck.doctor(mod, Path(args.pins) if args.pins else KIT / "ci" / "pins.env")
     if mod is None:
         ap.exit(2, f"qa.py: no check list {path} (--checks FILE)\n")
     if args.tier == "list":

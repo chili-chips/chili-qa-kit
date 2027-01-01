@@ -6,6 +6,7 @@
 # this kit's examples/. A repo keeps its own at qa-checks.py, next to qa-kit/,
 # with its own paths (lint/run-lint.sh, qa/run-fw-qa.sh, ...):
 #   python3 qa-kit/tier/qa.py fast --checks examples/tier/qa-checks.py
+#   python3 qa-kit/tier/qa.py doctor --checks examples/tier/qa-checks.py
 # checks(tier, out): the checks in run order; full starts with fast. out is
 # the result folder: quote it (shlex.quote) in every command.
 
@@ -17,6 +18,16 @@ from qa import Check
 KIT = 'QA_KIT="$PWD/qa-kit"'      # the examples use the kit of this checkout
 LINT_TOOLS = ("verilator", "yosys", "yosys-config", "slang", "verible-verilog-lint")
 FW_TOOLS = ("riscv-none-elf-gcc", "cppcheck", "clang-tidy", "clang-format")
+
+# tools of the repo's own, for the doctor (examples: a vendor tool installed
+# on Windows, found from WSL; optional, so they are listed, not counted)
+DOCTOR = [
+    {"name": "gw_sh", "commands": ("gw_sh", "gw_sh.exe"), "search": ("{win}/Gowin/Gowin_V*/IDE/bin",),
+     "kind": "path", "path_re": r"Gowin_V([\d.]+)_x64", "want": "1.9.12.04",
+     "probe": {"stdin": "puts QA_OK\nexit\n", "expect": r"^QA_OK$"}, "optional": True},
+    {"name": "wavecrux", "commands": ("wavecrux", "wavecrux_pro.exe"), "env": "WAVECRUX",
+     "search": ("{win}/Program Files/WaveCrux",), "kind": "exe", "want": "2.0.0", "optional": True},
+]
 
 
 def checks(tier, out):
