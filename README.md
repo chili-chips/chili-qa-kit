@@ -36,7 +36,7 @@ bash install/install-tools.sh apt            # the apt packages missing
 bash install/install-tools.sh                # every tool, then check
 bash install/install-tools.sh check          # versions against the pins
 
-git checkout v1.0.1
+git checkout v1.0.2
 bash sync/qa-kit-sync.sh deploy ../my-repo   # copies qa-kit/ into it
 ```
 
