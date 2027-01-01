@@ -17,7 +17,7 @@
 #         bash run-fw-qa.sh heavy          the heavy steps
 #         bash run-fw-qa.sh lite heavy     both
 #         bash run-fw-qa.sh tidy olevels   some steps
-# Exit status: the number of failed steps.
+# Exit status: the number of failed steps (of FW_GATE_STEPS, when set).
 #
 # Lite steps
 #   format    clang-format: FW_FORMAT=gate (default) checks FW_FORMAT_FILES
@@ -93,6 +93,9 @@
 #   FW_OLEVEL_REQUIRED  levels that must fit (default FW_OLEVEL_REF)
 #   FW_STEPS            the default steps (default: lite); FW_LITE_STEPS and
 #                       FW_HEAVY_STEPS what lite and heavy stand for
+#   FW_GATE_STEPS       the steps whose failures count (lite and heavy allowed;
+#                       default all, "none": report only); the others
+#                       print REPORT, not FAIL, and keep the exit status 0
 #   OUT                 outputs (default REPO/build/qa)
 #
 # A host suite is a name in FW_HOST_SUITES. The kit builds it from
@@ -114,8 +117,15 @@ while IFS='=' read -r _k _v; do
 done < <(grep -E '^[A-Z][A-Z0-9_]*=' "$KIT_FW/../ci/pins.env" 2>/dev/null)
 unset _k _v
 
-fw_fails=""; fw_nfail=0
-fail() { fw_fails="$fw_fails${fw_fails:+;} $1"; fw_nfail=$((fw_nfail + 1)); echo "FAIL: $1"; }
+fw_fails=""; fw_nfail=0; fw_reports=""; fw_step=""; fw_gate=""
+# a failure of a step outside FW_GATE_STEPS is reported, not counted
+fail() {
+  if [ -z "$fw_gate" ] || [ -z "$fw_step" ] || [[ " $fw_gate " == *" $fw_step "* ]]; then
+    fw_fails="$fw_fails${fw_fails:+;} $1"; fw_nfail=$((fw_nfail + 1)); echo "FAIL: $1"
+  else
+    fw_reports="$fw_reports${fw_reports:+;} $1"; echo "REPORT: $1 (not in FW_GATE_STEPS)"
+  fi
+}
 na() { echo "$1: not applicable ($2)"; }
 
 # the version a tool must have (pins.env), or a FAIL: another version reports
@@ -473,12 +483,23 @@ fw_main() {
   for s in $want; do
     case $s in lite) steps="$steps $lite" ;; heavy) steps="$steps $heavy" ;; *) steps="$steps $s" ;; esac
   done
+  # FW_GATE_STEPS: unset or "all", every step gates; "none", none does
+  case ${FW_GATE_STEPS:-all} in
+    all) fw_gate="" ;;
+    *) for s in $FW_GATE_STEPS; do
+         case $s in lite) fw_gate="$fw_gate $lite" ;; heavy) fw_gate="$fw_gate $heavy" ;; *) fw_gate="$fw_gate $s" ;; esac
+       done ;;
+  esac
   for s in $steps; do
+    fw_step=""
     declare -F "do_${s//-/_}" >/dev/null || { fail "unknown step $s"; continue; }
+    fw_step=$s
     printf '\n== %s\n' "$s"
     "do_${s//-/_}"
   done
+  fw_step=""
   echo
+  [ -z "$fw_reports" ] || echo "FW QA report only (not in FW_GATE_STEPS):$fw_reports"
   if [ -n "$fw_fails" ]; then echo "FW QA failed:$fw_fails"; else echo "FW QA passed"; fi
   exit "$fw_nfail"
 }

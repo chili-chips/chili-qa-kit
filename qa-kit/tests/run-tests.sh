@@ -341,6 +341,20 @@ OUT="$BASE/fwout" FW_BUILD="$F/fwbuild" OWN_NOFIT=1 FW_NOFIT_RE='is [0-9]+ bytes
 [ $? -eq 0 ] && grep -q -- '-O2 .*does not fit' "$BASE/fw-nofit-re.log" && pass fw-nofit-re ||
   fail fw-nofit-re "FW_NOFIT_RE: -O2 is reported as does not fit"
 
+# FW_GATE_STEPS: only those steps count; the others report
+gatecase() {  # name expected script steps...; FW_GATE_STEPS from the caller
+  local name=$1 expected=$2 s=$3 rc
+  shift 3
+  OUT="$BASE/fwout" FW_BUILD="$F/fwbuild" BREAK_O2=1 bash "$s" "$@" > "$BASE/fw-$name.log" 2>&1; rc=$?
+  [ $rc -eq "$expected" ] && pass "fw-$name" || fail "fw-$name" "expected exit $expected, got $rc" "$(tail -3 "$BASE/fw-$name.log")"
+}
+FW_GATE_STEPS=build gatecase gate-other 0 "$BASE/fw.sh" size
+expect_log fw-gate-other 'REPORT: size: .*over budget'
+FW_GATE_STEPS=size gatecase gate-named 1 "$BASE/fw.sh" size
+FW_GATE_STEPS=none gatecase gate-none 0 "$BASE/fw2.sh" build
+FW_GATE_STEPS=lite gatecase gate-lite 1 "$BASE/fw2.sh" build
+FW_GATE_STEPS=none gatecase gate-unknown 1 "$BASE/fw2.sh" nosuchstep
+
 # heavy: host suites built by the kit and by a Makefile; a UB the sanitizers
 # catch; a bug that only some -O levels show, which the level compare catches
 FH=$BASE/fwhost; mkdir -p "$FH/t/mk"

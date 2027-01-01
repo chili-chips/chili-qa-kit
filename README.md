@@ -82,7 +82,7 @@ Each engine is a bash library. A repo's script sets variables, sources the engin
 |---|---|---|
 | lint | `run-lint.sh` | `top_rtl`, `own_rtl` (functions), `LINT_TOPS`, `LINT_RTL`, `LINT_VIEWS`, `LINT_DEFINES_<view>`, `CHIP_TOPS`, `RAM_FAMILIES`, `LINT_THIRD_PARTY`, `LINT_VLT`, `LINT_CHECKRTL_DATA`, `LINT_MODULES=vivado`, `LINT_EXTRA_PHASES`, hooks `lint_hook_<phase>` |
 | format | `run-format.sh` | `ROOT`, `FILES`, `HDL`, `SLICE_OK_FILES`, `MACRO_OK_FILES`, `FORMAT_COLUMNS`, `FORMAT_INDENT`, `FORMAT_STEPS`, `FORMAT_REPORT_ONLY` |
-| C | `run-fw-qa.sh` | `FW_SRCS`, `FW_CFLAGS` or `FW_COMPDB`, `FW_TIDY_ARGS`, `FW_BUILD`, `FW_NOFIT_RE`, `FW_WERROR`, `FW_SIZE_CHECKS`, `FW_LITE_OLEVELS`, `FW_HOST_SUITES`, `HOST_SRCS_<suite>`, `FW_OLEVEL_RUN`, `FW_OLEVEL_SED` |
+| C | `run-fw-qa.sh` | `FW_SRCS`, `FW_CFLAGS` or `FW_COMPDB`, `FW_TIDY_ARGS`, `FW_BUILD`, `FW_NOFIT_RE`, `FW_WERROR`, `FW_SIZE_CHECKS`, `FW_LITE_OLEVELS`, `FW_HOST_SUITES`, `HOST_SRCS_<suite>`, `FW_OLEVEL_RUN`, `FW_OLEVEL_SED`, `FW_GATE_STEPS` |
 | hygiene | CI env | `HYGIENE_REUSE`, `HYGIENE_PATH_OK`, `HYGIENE_PATH_RE_EXTRA`, `HYGIENE_DENY_RE` |
 
 Run-time settings: `LINT_WORK` (keep the work directory), `VIEW=sim`, `LINT_ALLOW_SKIP=1` (a partial local run; ignored under CI), `OUT` (C outputs), `QA_KIT` (a kit elsewhere).
@@ -98,6 +98,7 @@ Run-time settings: `LINT_WORK` (keep the work directory), `VIEW=sim`, `LINT_ALLO
 - **host** builds each host suite for the PC and runs it, hardware stubbed or modelled. **host-san** builds it again with `-fsanitize=address,undefined -fno-sanitize-recover=all`.
 - **olevels** builds the host suites and the target at `O0 O1 O2 Os`, runs the suites and `FW_OLEVEL_RUN` (a short simulation or ISS run), and compares every output with the `-Os` one, after `FW_OLEVEL_SED`. Any difference fails, with a diff: that is undefined behaviour (an uninitialised read, strict aliasing) that one level shows and another hides.
 - **interop** runs `FW_INTEROP` commands against a reference, e.g. a Python model of a protocol.
+- **Gate or report:** `FW_GATE_STEPS="build host-san"` counts only those steps in the exit status; the others print `REPORT:` instead of `FAIL:`. `none` reports only: a new repo, until its findings are cleared. Default: every step gates.
 
 Add a host suite:
 
