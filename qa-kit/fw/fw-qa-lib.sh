@@ -72,6 +72,9 @@
 #                       that builds the target into $FW_BLD at $FW_OPT
 #                       (-Os, -O1, ...), adding $FW_WARN to the C flags, e.g.
 #                       make -C fw BLD="$FW_BLD" OPT="$FW_OPT" XCFLAGS="$FW_WARN"
+#   FW_NOFIT_RE         grep -E regex of the build's own "does not fit" line,
+#                       next to the linker's region messages (a linker
+#                       ASSERT, a size check of the repo's)
 #   FW_WERROR           1: FW_WARN has -Werror (default -Wall -Wextra only)
 #   FW_SIZE             size tool (default riscv-none-elf-size)
 #   FW_HOST_SUITES      the host suites (below)
@@ -231,7 +234,8 @@ fw_build_at() {  # $1 FW_OPT, $2 FW_BLD
   [ "${FW_WERROR:-0}" = 1 ] && warn="$warn -Werror"
   rm -rf "$2"; mkdir -p "$2"
   ( cd "$REPO" && export FW_OPT="$1" FW_BLD="$2" FW_WARN="$warn" && eval "$FW_BUILD" ) > "$2.log" 2>&1 && return 0
-  grep -q -E "will not fit in region|region [^ ]+ overflowed|section .* is not within region" "$2.log" && return 3
+  grep -q -E "will not fit in region|region [^ ]+ overflowed|section .* is not within region${FW_NOFIT_RE:+|$FW_NOFIT_RE}" \
+    "$2.log" && return 3
   return 1
 }
 

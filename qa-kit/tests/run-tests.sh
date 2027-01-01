@@ -317,6 +317,7 @@ OUT="$BASE/fwout" bash "$BASE/fw.sh" nosuchstep > /dev/null 2>&1
 printf '%s\n' '#!/bin/bash' 'mkdir -p "$FW_BLD"' \
   '[ "$FW_OPT" = -O1 ] && { echo "ld: region RAM overflowed by 4 bytes"; exit 1; }' \
   '[ "$FW_OPT" = -O2 ] && [ -n "${BREAK_O2:-}" ] && { echo "x.c:1:1: error: broken"; exit 1; }' \
+  '[ "$FW_OPT" = -O2 ] && [ -n "${OWN_NOFIT:-}" ] && { echo "ERROR: fw.bin is 9 bytes, IMEM is only 8"; exit 1; }' \
   'exit 0' > "$F/fwbuild"
 chmod +x "$F/fwbuild"
 cat > "$BASE/fw2.sh" <<EOF
@@ -332,6 +333,13 @@ OUT="$BASE/fwout" FW_BUILD="$F/fwbuild" FW_OLEVEL_REQUIRED="Os O1" bash "$BASE/f
 [ $? -eq 1 ] && pass fw-build-required || fail fw-build-required "a required level that does not fit must fail"
 OUT="$BASE/fwout" FW_BUILD="$F/fwbuild" BREAK_O2=1 bash "$BASE/fw2.sh" build > /dev/null 2>&1
 [ $? -eq 1 ] && pass fw-build-error || fail fw-build-error "a compile error at -O2 must fail"
+# the build's own no-fit line: a failure, unless FW_NOFIT_RE names it
+OUT="$BASE/fwout" FW_BUILD="$F/fwbuild" OWN_NOFIT=1 bash "$BASE/fw2.sh" build > /dev/null 2>&1
+[ $? -eq 1 ] && pass fw-nofit-own-unknown || fail fw-nofit-own-unknown "an unknown no-fit line is a build failure"
+OUT="$BASE/fwout" FW_BUILD="$F/fwbuild" OWN_NOFIT=1 FW_NOFIT_RE='is [0-9]+ bytes, IMEM is only' \
+  bash "$BASE/fw2.sh" build > "$BASE/fw-nofit-re.log" 2>&1
+[ $? -eq 0 ] && grep -q -- '-O2 .*does not fit' "$BASE/fw-nofit-re.log" && pass fw-nofit-re ||
+  fail fw-nofit-re "FW_NOFIT_RE: -O2 is reported as does not fit"
 
 # heavy: host suites built by the kit and by a Makefile; a UB the sanitizers
 # catch; a bug that only some -O levels show, which the level compare catches
