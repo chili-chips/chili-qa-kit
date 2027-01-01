@@ -81,7 +81,7 @@ Each engine is a bash library. A repo's script sets variables, sources the engin
 | Engine | Script | Main settings |
 |---|---|---|
 | lint | `run-lint.sh` | `top_rtl`, `own_rtl` (functions), `LINT_TOPS`, `LINT_RTL`, `LINT_VIEWS`, `LINT_DEFINES_<view>`, `CHIP_TOPS`, `RAM_FAMILIES`, `LINT_THIRD_PARTY`, `LINT_VLT`, `LINT_CHECKRTL_DATA`, `LINT_MODULES=vivado`, `LINT_EXTRA_PHASES`, hooks `lint_hook_<phase>` |
-| format | `run-format.sh` | `ROOT`, `FILES`, `HDL`, `SLICE_OK_FILES`, `MACRO_OK_FILES`, `FORMAT_COLUMNS`, `FORMAT_INDENT`, `FORMAT_STEPS` |
+| format | `run-format.sh` | `ROOT`, `FILES`, `HDL`, `SLICE_OK_FILES`, `MACRO_OK_FILES`, `FORMAT_COLUMNS`, `FORMAT_INDENT`, `FORMAT_STEPS`, `FORMAT_REPORT_ONLY` |
 | C | `run-fw-qa.sh` | `FW_SRCS`, `FW_CFLAGS` or `FW_COMPDB`, `FW_TIDY_ARGS`, `FW_BUILD`, `FW_WERROR`, `FW_SIZE_CHECKS`, `FW_LITE_OLEVELS`, `FW_HOST_SUITES`, `HOST_SRCS_<suite>`, `FW_OLEVEL_RUN`, `FW_OLEVEL_SED` |
 | hygiene | CI env | `HYGIENE_REUSE`, `HYGIENE_PATH_OK`, `HYGIENE_PATH_RE_EXTRA`, `HYGIENE_DENY_RE` |
 
@@ -120,6 +120,7 @@ The test's exit status is the verdict. Keep the hardware behind a small interfac
 | LUT RAM size | `lutram-allow.txt` | one regex per memory |
 | LintCrux | `.lintcrux-baseline.json` | `lintcrux baseline set`; only new findings fail |
 | RTL format | `run-format.sh` | `SLICE_OK_FILES`, `MACRO_OK_FILES` (file regexes) |
+| RTL format, a rule not cleared yet | `run-format.sh` | `FORMAT_REPORT_ONLY="imports logic"` (of `ports ops imports logic macros`): reported, not failed; gate it once cleared |
 | cppcheck | source | `// cppcheck-suppress <id>` above the line; vendor code: `--suppress=*:<dir>/*` in `FW_CPPCHECK_ARGS` |
 | clang-tidy | source or `.clang-tidy` | `// NOLINTNEXTLINE(<check>)`; a rule off project-wide in `.clang-tidy` |
 | clang-format | source | `// clang-format off` / `on` around a hand-aligned table |

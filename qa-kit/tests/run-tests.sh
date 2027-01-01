@@ -288,6 +288,14 @@ FORMAT_STEPS=grow bash "$FM/run-format.sh" --check > "$BASE/format-fix-check.log
 FORMAT_STEPS=always fmtcase format-unsettled 1 'module m;\nendmodule\n'
 expect_log format-unsettled 'not settled after 3 passes'
 
+# FORMAT_REPORT_ONLY: a reported rule prints its findings and passes
+printf 'pass\n' > "$FM/helpers/run-format-noop.py"
+LOGIC='module m (input logic b, output logic a);\n  assign a = !b;\nendmodule\n'
+FORMAT_STEPS=noop fmtcase format-logic 1 "$LOGIC" --check
+FORMAT_STEPS=noop FORMAT_REPORT_ONLY="imports logic" fmtcase format-report-only 0 "$LOGIC" --check
+expect_log format-report-only 'logic: 1 finding\(s\), report only'
+FORMAT_STEPS=noop FORMAT_REPORT_ONLY=nosuch fmtcase format-report-bad 2 "$LOGIC" --check
+
 # ---- firmware engine -----------------------------------------------------------
 cat > "$BASE/fw.sh" <<EOF
 #!/bin/bash

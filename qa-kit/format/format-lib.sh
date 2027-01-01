@@ -78,6 +78,9 @@
 #   FORMAT_STEPS    the helper steps after Verible, in order (default
 #                   "wrap conn align blank": run-format-<step>.py)
 #   FORMAT_HELPERS  directory of those helpers (default: the kit's)
+#   FORMAT_REPORT_ONLY  rules reported but not failed, until a repo clears
+#                   them: ports (3), ops (4), imports (5), logic (6),
+#                   macros (7), e.g. "imports logic"
 #   format_extra    a repo function: more rules of its own, run last (prints
 #                   its findings; non-zero fails the run)
 
@@ -90,8 +93,14 @@ KIT_FORMAT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 : "${FORMAT_HELPERS:=$KIT_FORMAT}"
 : "${SLICE_OK_FILES:=}"
 : "${MACRO_OK_FILES:=}"
+: "${FORMAT_REPORT_ONLY:=}"
 [ -n "${ROOT:-}" ] && [ -n "${FILES+set}" ] && [ -n "${HDL+set}" ] ||
   { echo "run-format: ROOT, FILES and HDL must be set by run-format.sh" >&2; exit 2; }
+for r in $FORMAT_REPORT_ONLY; do
+  case $r in ports|ops|imports|logic|macros) ;;
+    *) echo "run-format: FORMAT_REPORT_ONLY: no rule $r (ports ops imports logic macros)" >&2; exit 2 ;;
+  esac
+done
 # the helper steps on one file, in place
 format_steps() {
   local s
@@ -625,6 +634,13 @@ nm=$(printf '%s' "$mac_out" | grep -c ':[0-9]')
 echo "-- code macros: $nm finding(s)"
 ne=0
 if declare -F format_extra >/dev/null; then format_extra || ne=1; fi
+# FORMAT_REPORT_ONLY: rules that report without failing the run
+for r in ports:np ops:no imports:ni logic:nlo macros:nm; do
+  case " $FORMAT_REPORT_ONLY " in *" ${r%%:*} "*) ;; *) continue ;; esac
+  v=${r#*:}
+  [ "${!v}" -eq 0 ] || echo "-- ${r%%:*}: ${!v} finding(s), report only (FORMAT_REPORT_ONLY)"
+  printf -v "$v" 0
+done
 [ $no -eq 0 ] && [ $bad -eq 0 ] && [ $ncr -eq 0 ] && [ $nb -eq 0 ] && [ $nf -eq 0 ] && [ $nl -eq 0 ] && [ $nc -eq 0 ] &&
   [ $np -eq 0 ] &&
   [ $ni -eq 0 ] && [ $nlo -eq 0 ] && [ $nm -eq 0 ] && [ $ne -eq 0 ]
